@@ -206,7 +206,13 @@ export default function LibraryModal({
         setIsBulkLibraryPickerVisible(false);
         setIsMemoSelectionMode(true);
         setSelectedMemoIds(new Set());
-    }, [clearLibraryPlaceSearch]);
+    }, [
+        clearLibraryPlaceSearch,
+        setIsBulkLibraryPickerVisible,
+        setIsCategoryFilterVisible,
+        setIsMemoSelectionMode,
+        setSelectedMemoIds,
+    ]);
 
     const handleRemoveSelectedLibrary = () => {
         if (!selectedFolder || selectedFolder.type === 'country') return;

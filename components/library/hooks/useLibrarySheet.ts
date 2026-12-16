@@ -66,7 +66,7 @@ export function useLibrarySheet({
         clearMemoSelectionMode();
         onClose();
         closeOverlay();
-    }, [clearMemoSelectionMode, closeOverlay, onClose]);
+    }, [clearMemoSelectionMode, closeOverlay, onClose, setPreviousSelectedFolder, setSelectedFolder]);
 
     const handleClose = useCallback(() => {
         if (!(enableSwipeToClose || usesSheet)) {

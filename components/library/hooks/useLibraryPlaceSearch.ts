@@ -135,6 +135,7 @@ export function useLibraryPlaceSearch({
         GOOGLE_API_KEY,
         addPlaceMemory,
         clearLibraryPlaceSearch,
+        setAddMemosTab,
     ]);
 
     return { libraryPlaceSearchQuery, libraryPlaceSearchResults, selectedLibraryPlace, isSearchingLibraryPlaces, isAddingLibraryPlace, clearLibraryPlaceSearch, fetchLibraryPlaces, handleSelectLibraryPlace, handleAddSelectedPlaceToLibrary };
