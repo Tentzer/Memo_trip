@@ -1,0 +1,57 @@
+name: Full build (App Store)
+
+# Starts a full native build on EAS (uses 1 of the monthly EAS builds per platform).
+# Build numbers increase automatically on EAS (appVersionSource "remote" + autoIncrement).
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which platform to build"
+        required: true
+        default: ios
+        type: choice
+        options:
+          - ios
+          - android
+          - all
+      submit:
+        description: "Send the finished build to App Store Connect / TestFlight (and Google Play when configured)"
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: eas-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: npm ci
+
+      - name: Start EAS build (does not wait, so no GitHub minutes are burned)
+        env:
+          BUILD_PLATFORM: ${{ inputs.platform }}
+          BUILD_SUBMIT: ${{ inputs.submit }}
+        run: |
+          ARGS=(--platform "$BUILD_PLATFORM" --profile production --non-interactive --no-wait)
+          if [ "$BUILD_SUBMIT" = "true" ]; then
+            ARGS+=(--auto-submit)
+          fi
+          eas build "${ARGS[@]}"
+          echo "Build started. Follow progress at https://expo.dev/accounts/tentzer/projects/memo_trip/builds"

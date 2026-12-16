@@ -1,0 +1,54 @@
+name: Update (OTA)
+
+# Sends a JavaScript-only over-the-air update to installed apps.
+# Use it only for code/UI changes (.ts/.tsx, styles, images). Native changes need "Full build".
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Short note about what changed"
+        required: true
+        type: string
+      channel:
+        description: "Which installed builds get the update"
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - preview
+
+concurrency:
+  group: eas-update-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: npm ci
+
+      - name: Publish update
+        env:
+          UPDATE_MESSAGE: ${{ inputs.message }}
+          UPDATE_CHANNEL: ${{ inputs.channel }}
+        run: |
+          eas update \
+            --channel "$UPDATE_CHANNEL" \
+            --environment "$UPDATE_CHANNEL" \
+            --message "$UPDATE_MESSAGE" \
+            --non-interactive
