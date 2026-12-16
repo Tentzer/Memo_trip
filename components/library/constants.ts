@@ -1,0 +1,11 @@
+import { UNKNOWN_COUNTRY_FOLDER } from '@/lib/countryFolder';
+
+export const LIBRARY_DISMISS_DRAG_THRESHOLD = 120;
+export const LIBRARY_DISMISS_VELOCITY = 900;
+export const LIBRARY_SHEET_SPRING = { damping: 28, stiffness: 300, mass: 1 };
+
+export const PLACEHOLDER_URL = 'https://placehold.co/400x400/e2e8f0/94a3b8.png?text=?';
+export const UNKNOWN_LOCATION = UNKNOWN_COUNTRY_FOLDER;
+export const LIBRARY_SEGMENTED_CONTROL_WIDTH = 184;
+export const LIBRARY_SEGMENTED_CONTROL_PADDING = 3;
+export const LIBRARY_SEGMENT_WIDTH = (LIBRARY_SEGMENTED_CONTROL_WIDTH - LIBRARY_SEGMENTED_CONTROL_PADDING * 2) / 2;
