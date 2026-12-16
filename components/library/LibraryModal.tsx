@@ -5,27 +5,27 @@ import { useAppTheme } from '@/context/ThemeContext';
 import CountryFolderBackground from '@/components/CountryFolderBackground';
 import LibraryShareInvitePanel from '@/components/LibraryShareInvitePanel';
 import { PlaceCategoryIcon } from '@/components/PlaceCategoryIcon';
-import { belongsToCountryFolders, countryFolderName } from '@/lib/countryFolder';
 import { pinImageUri } from '@/lib/mapMemoryPins';
-import { type GooglePlaceDetails, type PlacePrediction } from '@/lib/googlePlaces';
-import { getPlacesClient } from '@/lib/places/client';
-import { hintForPrediction } from '@/lib/places/braveProvider';
-import { placePhotoUri } from '@/lib/places/placePhoto';
-import { PLACE_SEARCH_DEBOUNCE_MS } from '@/lib/places/providerName';
-import { MEMORY_PLACE_CATEGORIES, placeCategoryLabel } from '@/lib/placeCategory';
-import { type MemoryPlaceCategory } from '@/types/memory';
+import { placeCategoryLabel } from '@/lib/placeCategory';
 import { alertRequireSignIn } from '@/lib/requireSignInAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { Image as ExpoImage } from 'expo-image';
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, BackHandler, FlatList, Keyboard, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Reanimated, { Extrapolation, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { PLACEHOLDER_URL, UNKNOWN_LOCATION, LIBRARY_SEGMENT_WIDTH, LIBRARY_DISMISS_DRAG_THRESHOLD, LIBRARY_DISMISS_VELOCITY, LIBRARY_SHEET_SPRING } from '@/components/library/constants';
-import type { LibraryFolder, AddMemosTab, LibraryVariant, LibraryModalProps } from '@/components/library/types';
+import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Animated, FlatList, Keyboard, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Reanimated from 'react-native-reanimated';
+import { PLACEHOLDER_URL } from '@/components/library/constants';
+import type { LibraryFolder, AddMemosTab, LibraryModalProps } from '@/components/library/types';
 import { createStyles } from '@/components/library/styles';
 import LibrarySheetSkeleton from '@/components/library/LibrarySheetSkeleton';
+import { useCategoryFilters } from '@/components/library/hooks/useCategoryFilters';
+import { useMemoSelection } from '@/components/library/hooks/useMemoSelection';
+import { useLibraryData } from '@/components/library/hooks/useLibraryData';
+import { useLibraryPlaceSearch } from '@/components/library/hooks/useLibraryPlaceSearch';
+import { useLibraryVariant } from '@/components/library/hooks/useLibraryVariant';
+import { useFolderViewAnimation } from '@/components/library/hooks/useFolderViewAnimation';
+import { useLibrarySheet } from '@/components/library/hooks/useLibrarySheet';
 
 export default function LibraryModal({
     visible: visibleProp,
@@ -71,536 +71,119 @@ export default function LibraryModal({
     const [grantAccessRecipient, setGrantAccessRecipient] = useState('');
     const [isLibraryActionsVisible, setIsLibraryActionsVisible] = useState(false);
     const [addMemosTab, setAddMemosTab] = useState<AddMemosTab>('saved');
-    const [activeVariant, setActiveVariant] = useState<LibraryVariant>(variant);
-    const [targetVariant, setTargetVariant] = useState<LibraryVariant>(variant);
-    const [libraryPlaceSearchQuery, setLibraryPlaceSearchQuery] = useState('');
-    const [libraryPlaceSearchResults, setLibraryPlaceSearchResults] = useState<PlacePrediction[]>([]);
-    const [selectedLibraryPlace, setSelectedLibraryPlace] = useState<GooglePlaceDetails | null>(null);
-    const [isSearchingLibraryPlaces, setIsSearchingLibraryPlaces] = useState(false);
-    const [isAddingLibraryPlace, setIsAddingLibraryPlace] = useState(false);
-    const [isMemoSelectionMode, setIsMemoSelectionMode] = useState(false);
-    const [selectedMemoIds, setSelectedMemoIds] = useState<Set<string>>(() => new Set());
-    const [isCategoryFilterVisible, setIsCategoryFilterVisible] = useState(false);
-    const [isBulkLibraryPickerVisible, setIsBulkLibraryPickerVisible] = useState(false);
-    const [activeCategoryFilters, setActiveCategoryFilters] = useState<Set<MemoryPlaceCategory>>(
-        () => new Set(),
-    );
+    const {
+        activeVariant,
+        targetVariant,
+        librarySegmentIndicatorStyle,
+        countriesPageStyle,
+        privatePageStyle,
+        handleVariantChange,
+    } = useLibraryVariant({
+        variant,
+        visible,
+    });
+    const {
+        libraryPlaceSearchQuery,
+        libraryPlaceSearchResults,
+        selectedLibraryPlace,
+        isSearchingLibraryPlaces,
+        isAddingLibraryPlace,
+        clearLibraryPlaceSearch,
+        fetchLibraryPlaces,
+        handleSelectLibraryPlace,
+        handleAddSelectedPlaceToLibrary,
+    } = useLibraryPlaceSearch({
+        selectedFolder,
+        addPlaceMemory,
+        setAddMemosTab,
+    });
+    const {
+        isMemoSelectionMode,
+        setIsMemoSelectionMode,
+        selectedMemoIds,
+        setSelectedMemoIds,
+        isBulkLibraryPickerVisible,
+        setIsBulkLibraryPickerVisible,
+        clearMemoSelectionMode,
+        selectedMemoCount,
+        toggleMemoSelection,
+        handleBulkDeleteSelectedMemos,
+        handleBulkAddToLibrary,
+    } = useMemoSelection({
+        deleteMemory,
+        customFolders,
+        addMemoriesToCustomFolder,
+    });
+    const {
+        isCategoryFilterVisible,
+        setIsCategoryFilterVisible,
+        activeCategoryFilters,
+        clearCategoryFilters,
+        resetCategoryFilters,
+        toggleCategoryFilter,
+    } = useCategoryFilters();
     const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-    const screenHeight = useSharedValue(windowHeight || 800);
-    const [sheetMounted, setSheetMounted] = useState(false);
-    const [usesSheet, setUsesSheet] = useState(false);
-    const [gridReady, setGridReady] = useState(false);
-    if (enableSwipeToClose && !usesSheet) {
-        setUsesSheet(true);
-    }
-    if ((enableSwipeToClose || usesSheet) && visible && !sheetMounted) {
-        setSheetMounted(true);
-    }
+    const {
+        sheetMounted,
+        usesSheet,
+        gridReady,
+        handleClose,
+        dismissPanGesture,
+        dismissAnimatedStyle,
+        backdropAnimatedStyle,
+    } = useLibrarySheet({
+        windowHeight,
+        enableSwipeToClose,
+        visible,
+        sheetTravel,
+        dismissDragY,
+        setSelectedFolder,
+        setPreviousSelectedFolder,
+        clearMemoSelectionMode,
+        onClose,
+        closeOverlay,
+    });
     const libraryActionsBarWidth = Math.max(200, windowWidth - 88);
-    const folderViewAnimation = useRef(new Animated.Value(1)).current;
-    const segment = useSharedValue(variant === 'countries' ? 0 : 1);
-    const GOOGLE_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-
-    const clearMemoSelectionMode = useCallback(() => {
-        setIsMemoSelectionMode(false);
-        setSelectedMemoIds(new Set());
-        setIsBulkLibraryPickerVisible(false);
-    }, []);
-
-    const clearCategoryFilters = useCallback(() => {
-        setIsCategoryFilterVisible(false);
-        setActiveCategoryFilters(new Set());
-    }, []);
-
-    const resetCategoryFilters = useCallback(() => {
-        setActiveCategoryFilters(new Set());
-    }, []);
-
-    const toggleCategoryFilter = useCallback((category: MemoryPlaceCategory) => {
-        setActiveCategoryFilters((previous) => {
-            const next = new Set(previous);
-            if (next.has(category)) {
-                next.delete(category);
-            } else {
-                next.add(category);
-            }
-            return next;
-        });
-    }, []);
+    const {
+        folderViewAnimatedStyle,
+    } = useFolderViewAnimation({
+        selectedFolder,
+    });
 
     const canDeleteMemory = useCallback((memory: Memory) => !memory.deletedAt && !memory.isShared, []);
-
-    const markGridReady = useCallback(() => {
-        setGridReady(true);
-    }, []);
-
-    useEffect(() => {
-        const height = windowHeight || 800;
-        screenHeight.value = height;
-        sheetTravel.value = height;
-        if (!visible) dismissDragY.value = height;
-    }, [dismissDragY, screenHeight, sheetTravel, visible, windowHeight]);
-
-    useEffect(() => {
-        if (!usesSheet || !visible) return;
-        dismissDragY.value = withSpring(0, LIBRARY_SHEET_SPRING, (finished) => {
-            if (finished) runOnJS(markGridReady)();
-        });
-    }, [dismissDragY, markGridReady, usesSheet, visible]);
-
-    useEffect(() => {
-        if (!selectedFolder) return;
-
-        folderViewAnimation.setValue(0);
-        Animated.timing(folderViewAnimation, {
-            toValue: 1,
-            duration: 360,
-            useNativeDriver: true,
-        }).start();
-    }, [folderViewAnimation, selectedFolder]);
 
     useEffect(() => {
         clearCategoryFilters();
         clearMemoSelectionMode();
     }, [clearCategoryFilters, clearMemoSelectionMode, selectedFolder?.id]);
 
-    const folderViewAnimatedStyle = useMemo(
-        () => ({
-            opacity: folderViewAnimation,
-            transform: [
-                {
-                    translateY: folderViewAnimation.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [28, 0],
-                    }),
-                },
-            ],
-        }),
-        [folderViewAnimation]
-    );
-
-    const librarySegmentIndicatorStyle = useAnimatedStyle(() => ({
-        transform: [{ translateX: segment.value * LIBRARY_SEGMENT_WIDTH }],
-    }));
-    const countriesPageStyle = useAnimatedStyle(() => ({
-        opacity: 1 - segment.value,
-    }));
-    const privatePageStyle = useAnimatedStyle(() => ({
-        opacity: segment.value,
-    }));
-
-    useEffect(() => {
-        if (!visible) return;
-        setActiveVariant(variant);
-        setTargetVariant(variant);
-        segment.value = variant === 'countries' ? 0 : 1;
-    }, [segment, variant, visible]);
-
-    const visiblePersonalMemories = useMemo(
-        () => memories.filter(memory => !memory.deletedAt),
-        [memories]
-    );
-
-    const sortedVisibleMemories = useMemo(
-        () =>
-            [...visiblePersonalMemories].sort(
-                (a, b) => (b.created_at < a.created_at ? -1 : b.created_at > a.created_at ? 1 : 0)
-            ),
-        [visiblePersonalMemories]
-    );
-
-    const libraryMemoriesByCustomFolder = useMemo(() => {
-        const foldersByMemory = new Map<string, Memory>();
-        [...visiblePersonalMemories, ...sharedLibraryMemories.filter(memory => !memory.deletedAt)].forEach(memory => {
-            foldersByMemory.set(memory.id, memory);
-        });
-
-        const map = new Map<string, Memory[]>();
-        foldersByMemory.forEach(memory => {
-            memory.customFolderIds.forEach(folderId => {
-                const existing = map.get(folderId);
-                if (existing) existing.push(memory);
-                else map.set(folderId, [memory]);
-            });
-        });
-
-        map.forEach((folderMemories, folderId) => {
-            map.set(
-                folderId,
-                folderMemories.sort(
-                    (a, b) => (b.created_at < a.created_at ? -1 : b.created_at > a.created_at ? 1 : 0)
-                )
-            );
-        });
-
-        return map;
-    }, [sharedLibraryMemories, visiblePersonalMemories]);
-
-    // Pre-built index so selecting a country folder is O(1) instead of O(N).
-    const memoriesByCountry = useMemo(() => {
-        const map = new Map<string, Memory[]>();
-        sortedVisibleMemories.forEach(m => {
-            if (!belongsToCountryFolders(m)) return;
-            const key = countryFolderName(m);
-            const existing = map.get(key);
-            if (existing) existing.push(m);
-            else map.set(key, [m]);
-        });
-        return map;
-    }, [sortedVisibleMemories]);
-
-    /** Country folders others shared with you; their memos arrive through a mirror library. */
-    const sharedCountryFolders = useMemo(
-        () => customFolders
-            .filter(folder => !!folder.countryShareOf && folder.isShared)
-            .map(folder => ({
-                id: folder.id,
-                name: folder.countryShareOf as string,
-                type: 'shared-country' as const,
-                owner_id: folder.owner_id,
-                role: folder.role,
-                isShared: true,
-                memoCount: libraryMemoriesByCustomFolder.get(folder.id)?.length ?? 0,
-            })),
-        [customFolders, libraryMemoriesByCustomFolder],
-    );
-
-    const countryFolders = useMemo((): LibraryFolder[] => {
-        const folderCounts = new Map<string, number>();
-
-        sortedVisibleMemories.forEach(memory => {
-            if (!belongsToCountryFolders(memory)) return;
-            const name = countryFolderName(memory);
-            folderCounts.set(name, (folderCounts.get(name) || 0) + 1);
-        });
-
-        const ownFolders: LibraryFolder[] = Array.from(folderCounts.entries())
-            .filter(([, count]) => count > 0)
-            .map(([name, memoCount]) => ({
-                id: `country-${name.toLowerCase()}`,
-                name,
-                type: 'country' as const,
-                memoCount,
-            }));
-
-        return [...ownFolders, ...sharedCountryFolders].sort((a, b) => a.name.localeCompare(b.name));
-    }, [sharedCountryFolders, sortedVisibleMemories]);
-
-    const customLibraryFolders = useMemo(
-        () => {
-            const folders = customFolders
-                .filter(folder => !folder.countryShareOf)
-                .map(folder => ({
-                    id: folder.id,
-                    name: folder.name,
-                    type: 'custom' as const,
-                    owner_id: folder.owner_id,
-                    role: folder.role,
-                    isShared: folder.isShared,
-                    coverImageUrl: folder.coverImageUrl,
-                    memoCount: libraryMemoriesByCustomFolder.get(folder.id)?.length ?? 0,
-                }))
-                .sort((a, b) => a.name.localeCompare(b.name));
-
-            return folders;
-        },
-        [customFolders, libraryMemoriesByCustomFolder]
-    );
-
-    const isOwnCountryFolder = selectedFolder?.type === 'country';
-    const isSharedCountryFolder = selectedFolder?.type === 'shared-country';
-    /** Place-category chips make sense for any country folder, owned or shared. */
-    const supportsCategoryFilter = isOwnCountryFolder || isSharedCountryFolder;
-
-    const selectedFolderMemories = useMemo(() => {
-        if (!selectedFolder) return [];
-
-        if (selectedFolder.type === 'country') {
-            return memoriesByCountry.get(selectedFolder.name) ?? [];
-        }
-
-        return libraryMemoriesByCustomFolder.get(selectedFolder.id) ?? [];
-    }, [selectedFolder, memoriesByCountry, libraryMemoriesByCustomFolder]);
-
-    const deletableFolderMemories = useMemo(
-        () => selectedFolderMemories.filter(canDeleteMemory),
-        [canDeleteMemory, selectedFolderMemories]
-    );
-
-    const categoriesInFolder = useMemo(() => {
-        const counts = new Map<MemoryPlaceCategory, number>();
-        selectedFolderMemories.forEach((memory) => {
-            if (!memory.placeCategory) return;
-            counts.set(memory.placeCategory, (counts.get(memory.placeCategory) ?? 0) + 1);
-        });
-        return MEMORY_PLACE_CATEGORIES.filter((category) => (counts.get(category) ?? 0) > 0);
-    }, [selectedFolderMemories]);
-
-    const categoryCountsInFolder = useMemo(() => {
-        const counts = new Map<MemoryPlaceCategory, number>();
-        selectedFolderMemories.forEach((memory) => {
-            if (!memory.placeCategory) return;
-            counts.set(memory.placeCategory, (counts.get(memory.placeCategory) ?? 0) + 1);
-        });
-        return counts;
-    }, [selectedFolderMemories]);
-
-    const filteredFolderMemories = useMemo(() => {
-        if (!supportsCategoryFilter || activeCategoryFilters.size === 0) {
-            return selectedFolderMemories;
-        }
-        return selectedFolderMemories.filter(
-            (memory) => memory.placeCategory && activeCategoryFilters.has(memory.placeCategory),
-        );
-    }, [activeCategoryFilters, supportsCategoryFilter, selectedFolderMemories]);
-
-    const curatableCustomFolders = useMemo(
-        () => customFolders.filter(
-            folder => !folder.countryShareOf && (folder.role === 'owner' || folder.role === 'editor')
-        ),
-        [customFolders],
-    );
-
-    const hasActiveCategoryFilters = activeCategoryFilters.size > 0;
-    const selectedMemoCount = selectedMemoIds.size;
-
-    const countrySubFolders = useMemo(() => {
-        if (!selectedFolder || selectedFolder.type !== 'country') return [];
-
-        const customLibraryFolderToMemoNumberMap = new Map<string, number>();
-
-        customLibraryFolders.forEach(folder => {
-            const matchingCountryMemoCount = (libraryMemoriesByCustomFolder.get(folder.id) ?? []).filter(
-                memory => {
-                    const countryName = memory.country || UNKNOWN_LOCATION;
-                    return countryName !== UNKNOWN_LOCATION && countryName === selectedFolder.name;
-                }
-            ).length;
-
-            if (matchingCountryMemoCount > 0) {
-                customLibraryFolderToMemoNumberMap.set(
-                    folder.id,
-                    matchingCountryMemoCount
-                );
-            }
-        });
-
-        return customLibraryFolders
-            .filter(folder => customLibraryFolderToMemoNumberMap.has(folder.id))
-            .map(folder => ({
-                ...folder,
-                memoCount: customLibraryFolderToMemoNumberMap.get(folder.id) || 0,
-            }));
-    }, [customLibraryFolders, libraryMemoriesByCustomFolder, selectedFolder]);
-
-    const libraryManageMemories = useMemo(() => {
-        if (selectedFolder?.type !== 'custom') {
-            return sortedVisibleMemories;
-        }
-
-        const mergedById = new Map<string, Memory>();
-        [...sortedVisibleMemories, ...(libraryMemoriesByCustomFolder.get(selectedFolder.id) ?? [])].forEach(memory => {
-            mergedById.set(memory.id, memory);
-        });
-
-        return Array.from(mergedById.values()).sort(
-            (a, b) => (b.created_at < a.created_at ? -1 : b.created_at > a.created_at ? 1 : 0)
-        );
-    }, [selectedFolder, sortedVisibleMemories, libraryMemoriesByCustomFolder]);
-
-    const selectedCustomFolder = useMemo(
-        () => (
-            selectedFolder?.type === 'custom'
-                ? customFolders.find(folder => folder.id === selectedFolder.id) ?? null
-                : null
-        ),
-        [customFolders, selectedFolder]
-    );
-
-    const canChangeCover = selectedCustomFolder?.role === 'owner';
-    const canAddMemosToFolder =
-        selectedCustomFolder?.role === 'owner' || selectedCustomFolder?.role === 'editor';
-    const canShareSelectedFolder = selectedCustomFolder?.role === 'owner';
-    const canGrantEditAccess = selectedCustomFolder?.role === 'owner';
-
-    const librarySearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const librarySearchSeqRef = useRef(0);
-    useEffect(() => () => {
-        if (librarySearchTimerRef.current) clearTimeout(librarySearchTimerRef.current);
-    }, []);
-
-    const clearLibraryPlaceSearch = useCallback(() => {
-        if (librarySearchTimerRef.current) clearTimeout(librarySearchTimerRef.current);
-        librarySearchSeqRef.current += 1;
-        setLibraryPlaceSearchQuery('');
-        setLibraryPlaceSearchResults([]);
-        setSelectedLibraryPlace(null);
-    }, []);
-
-    const handleVariantChange = useCallback((nextVariant: LibraryVariant) => {
-        if (nextVariant === activeVariant) return;
-        const nextSegment = nextVariant === 'countries' ? 0 : 1;
-        segment.value = withTiming(nextSegment, { duration: 180 });
-        setActiveVariant(nextVariant);
-        setTargetVariant(nextVariant);
-    }, [activeVariant, segment]);
-
-    const fetchLibraryPlaces = useCallback((text: string) => {
-        setLibraryPlaceSearchQuery(text);
-        setSelectedLibraryPlace(null);
-        if (librarySearchTimerRef.current) clearTimeout(librarySearchTimerRef.current);
-        if (text.trim().length < 3) {
-            librarySearchSeqRef.current += 1;
-            setLibraryPlaceSearchResults([]);
-            setIsSearchingLibraryPlaces(false);
-            return;
-        }
-
-        const seq = ++librarySearchSeqRef.current;
-        setIsSearchingLibraryPlaces(true);
-        librarySearchTimerRef.current = setTimeout(() => {
-            void (async () => {
-                try {
-                    const predictions = await getPlacesClient().search(text);
-                    if (seq !== librarySearchSeqRef.current) return;
-                    setLibraryPlaceSearchResults(predictions);
-                } catch (error) {
-                    console.error('Library place search failed:', error);
-                    if (seq === librarySearchSeqRef.current) {
-                        Alert.alert('Search failed', 'Could not search places right now.');
-                    }
-                } finally {
-                    if (seq === librarySearchSeqRef.current) setIsSearchingLibraryPlaces(false);
-                }
-            })();
-        }, PLACE_SEARCH_DEBOUNCE_MS);
-    }, []);
-
-    const handleSelectLibraryPlace = useCallback(async (prediction: PlacePrediction) => {
-        setIsSearchingLibraryPlaces(true);
-        try {
-            const hint = hintForPrediction(prediction);
-            const client = getPlacesClient();
-            const place = await client.details(prediction.place_id, hint);
-            if (!place) {
-                Alert.alert('Place not found', 'Could not load this place.');
-                return;
-            }
-            const photos = await client.photos(prediction.place_id, hint);
-            setSelectedLibraryPlace({
-                ...place,
-                title: place.title || prediction.description,
-                photoReference: photos[0] ?? null,
-                category: place.category ?? prediction.category,
-            });
-            setLibraryPlaceSearchQuery(prediction.description);
-            setLibraryPlaceSearchResults([]);
-            Keyboard.dismiss();
-        } catch (error) {
-            console.error('Library place details failed:', error);
-            Alert.alert('Place not found', 'Could not load this place.');
-        } finally {
-            setIsSearchingLibraryPlaces(false);
-        }
-    }, []);
-
-    const handleAddSelectedPlaceToLibrary = useCallback(async () => {
-        if (!selectedFolder || selectedFolder.type !== 'custom' || !selectedLibraryPlace) return;
-
-        const photoUri = placePhotoUri(selectedLibraryPlace.photoReference, GOOGLE_API_KEY) ?? PLACEHOLDER_URL;
-
-        setIsAddingLibraryPlace(true);
-        try {
-            await addPlaceMemory(
-                photoUri,
-                selectedLibraryPlace.latitude,
-                selectedLibraryPlace.longitude,
-                selectedLibraryPlace.country ?? '',
-                undefined,
-                selectedLibraryPlace.title,
-                {
-                    customFolderIds: [selectedFolder.id],
-                    placeCategory: selectedLibraryPlace.category,
-                }
-            );
-            Alert.alert('Place added', `${selectedLibraryPlace.title.split(',')[0].trim()} was added to ${selectedFolder.name}.`);
-            clearLibraryPlaceSearch();
-            setAddMemosTab('saved');
-        } catch (error) {
-            console.error('Library place save failed:', error);
-            Alert.alert('Library not updated', 'The place was saved to your memos, but could not be added to this library.');
-        } finally {
-            setIsAddingLibraryPlace(false);
-        }
-    }, [
+    const {
+        countryFolders,
+        customLibraryFolders,
+        isOwnCountryFolder,
+        supportsCategoryFilter,
+        selectedFolderMemories,
+        deletableFolderMemories,
+        categoriesInFolder,
+        categoryCountsInFolder,
+        filteredFolderMemories,
+        curatableCustomFolders,
+        hasActiveCategoryFilters,
+        countrySubFolders,
+        libraryManageMemories,
+        selectedCustomFolder,
+        canChangeCover,
+        canAddMemosToFolder,
+        canShareSelectedFolder,
+        canGrantEditAccess,
+    } = useLibraryData({
+        memories,
+        sharedLibraryMemories,
+        customFolders,
         selectedFolder,
-        selectedLibraryPlace,
-        GOOGLE_API_KEY,
-        addPlaceMemory,
-        clearLibraryPlaceSearch,
-    ]);
-
-    const finishClose = useCallback(() => {
-        Keyboard.dismiss();
-        setSelectedFolder(null);
-        setPreviousSelectedFolder(null);
-        clearMemoSelectionMode();
-        onClose();
-        closeOverlay();
-    }, [clearMemoSelectionMode, closeOverlay, onClose]);
-
-    const handleClose = useCallback(() => {
-        if (!(enableSwipeToClose || usesSheet)) {
-            finishClose();
-            return;
-        }
-        dismissDragY.value = withSpring(screenHeight.value, LIBRARY_SHEET_SPRING, (finished) => {
-            if (finished) runOnJS(finishClose)();
-        });
-    }, [dismissDragY, enableSwipeToClose, finishClose, screenHeight, usesSheet]);
-
-    const dismissPanGesture = useMemo(() => (
-        Gesture.Pan()
-            .enabled(enableSwipeToClose)
-            .activeOffsetY(8)
-            .failOffsetX([-24, 24])
-            .onUpdate((event) => {
-                if (event.translationY > 0) {
-                    dismissDragY.value = event.translationY;
-                }
-            })
-            .onEnd((event) => {
-                if (event.translationY > LIBRARY_DISMISS_DRAG_THRESHOLD || event.velocityY > LIBRARY_DISMISS_VELOCITY) {
-                    dismissDragY.value = withSpring(screenHeight.value, LIBRARY_SHEET_SPRING, (finished) => {
-                        if (finished) runOnJS(finishClose)();
-                    });
-                    return;
-                }
-                dismissDragY.value = withSpring(0, LIBRARY_SHEET_SPRING);
-            })
-    ), [dismissDragY, enableSwipeToClose, finishClose, screenHeight]);
-
-    useEffect(() => {
-        if (!enableSwipeToClose || !visible) return;
-        const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-            handleClose();
-            return true;
-        });
-        return () => subscription.remove();
-    }, [enableSwipeToClose, handleClose, visible]);
-
-    const dismissAnimatedStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: dismissDragY.value }],
-    }));
-
-    const backdropAnimatedStyle = useAnimatedStyle(() => ({
-        opacity: interpolate(
-            dismissDragY.value,
-            [0, screenHeight.value || 1],
-            [0.4, 0],
-            Extrapolation.CLAMP,
-        ),
-    }));
+        canDeleteMemory,
+        activeCategoryFilters,
+    });
 
     const handleCreateFolder = async () => {
         if (!user?.id) {
@@ -631,67 +214,6 @@ export default function LibraryModal({
         setIsMemoSelectionMode(true);
         setSelectedMemoIds(new Set());
     }, [clearLibraryPlaceSearch]);
-
-    const toggleMemoSelection = useCallback((memoryId: string) => {
-        setSelectedMemoIds((previous) => {
-            const next = new Set(previous);
-            if (next.has(memoryId)) {
-                next.delete(memoryId);
-            } else {
-                next.add(memoryId);
-            }
-            return next;
-        });
-    }, []);
-
-    const handleBulkDeleteSelectedMemos = useCallback(() => {
-        const ids = Array.from(selectedMemoIds);
-        if (ids.length === 0) return;
-
-        Alert.alert(
-            'Archive memos',
-            `Remove ${ids.length} memo${ids.length === 1 ? '' : 's'} from your main map and country folders? They will stay in any libraries that still include them.`,
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: () => {
-                        ids.forEach((id) => deleteMemory(id));
-                        clearMemoSelectionMode();
-                    },
-                },
-            ]
-        );
-    }, [clearMemoSelectionMode, deleteMemory, selectedMemoIds]);
-
-    const handleBulkAddToLibrary = useCallback(async (folderId: string) => {
-        const ids = Array.from(selectedMemoIds);
-        if (ids.length === 0) return;
-
-        const folder = customFolders.find(item => item.id === folderId);
-        const result = await addMemoriesToCustomFolder(ids, folderId);
-        setIsBulkLibraryPickerVisible(false);
-
-        if (result.error) {
-            Alert.alert('Could not add memos', result.error);
-            return;
-        }
-
-        if (result.added > 0) {
-            const skippedNote = result.skipped > 0
-                ? ` ${result.skipped} were already in the library or skipped.`
-                : '';
-            Alert.alert(
-                'Added to library',
-                `Added ${result.added} memo${result.added === 1 ? '' : 's'} to ${folder?.name ?? 'library'}.${skippedNote}`,
-            );
-            clearMemoSelectionMode();
-            return;
-        }
-
-        Alert.alert('Nothing to add', 'Selected memos are already in that library.');
-    }, [addMemoriesToCustomFolder, clearMemoSelectionMode, customFolders, selectedMemoIds]);
 
     const handleRemoveSelectedLibrary = () => {
         if (!selectedFolder || selectedFolder.type === 'country') return;
